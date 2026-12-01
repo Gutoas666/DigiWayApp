@@ -11,4 +11,58 @@ export const Cores = {
   branco: '#FFFFFF',
   textoSuave: '#5D5570',
   borda: '#D6E4FF',
+  // Botões principais e estados (trocam no alto contraste).
+  superficieEscura: '#1A0F2E',
+  decoracao: '#3D1B54',
+  textoSobreEscuro: '#F0F4FF',
+  botaoFundo: '#A8CAFF',
+  botaoTexto: '#1A0F2E',
+  erroTexto: '#C62828',
+  okFundo: '#EAF8F1',
+  okBorda: '#2D8A62',
+  okTexto: '#16734A',
+  okAtividadeFundo: '#F2FBF6',
+  okIconeFundo: '#D8F0E2',
+  avisoFundo: '#FFF3E7',
+  avisoBorda: '#C56B26',
+  avisoTexto: '#9A4A00',
+  senhaFraca: '#D9534F',
+  senhaMedia: '#E6A23C',
+  senhaForte: '#248A5B',
 } as const
+
+export type Paleta = { [K in keyof typeof Cores]: string }
+
+// Alto contraste: as cores claras viram escuras e as escuras viram claras.
+// Assim, todo par "fundo + texto" continua contrastando, só que invertido
+// (fundo preto com texto branco; blocos de destaque brancos com texto preto).
+export const CoresAltoContraste: Paleta = {
+  primariaClara: '#1A1A1A',
+  primariaBase: '#2E2E2E',
+  primariaEscura: '#000000',
+  secundariaClara: '#FFFFFF',
+  secundariaBase: '#FFFFFF',
+  secundariaEscura: '#FFFFFF',
+  terciariaErro: '#FF8A8A',
+  terciariaFundo: '#000000',
+  branco: '#000000',
+  textoSuave: '#FFFFFF',
+  borda: '#FFFFFF',
+  superficieEscura: '#000000',
+  decoracao: '#2E2E2E',
+  textoSobreEscuro: '#FFFFFF',
+  botaoFundo: '#FFFFFF',
+  botaoTexto: '#000000',
+  erroTexto: '#FF8A8A',
+  okFundo: '#000000',
+  okBorda: '#7CFFB2',
+  okTexto: '#7CFFB2',
+  okAtividadeFundo: '#000000',
+  okIconeFundo: '#0B3D22',
+  avisoFundo: '#000000',
+  avisoBorda: '#FFD27A',
+  avisoTexto: '#FFD27A',
+  senhaFraca: '#FF8A8A',
+  senhaMedia: '#FFD27A',
+  senhaForte: '#7CFFB2',
+}

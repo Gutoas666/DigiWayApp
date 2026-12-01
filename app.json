@@ -30,6 +30,15 @@
         }
       ]
     ],
-    "primaryColor": "#A8CAFF"
+    "primaryColor": "#A8CAFF",
+    "extra": {
+      "router": {
+        "origin": false,
+        "root": "./src/app"
+      },
+      "eas": {
+        "projectId": "8faead29-7a10-48b1-8556-caaec2feeee3"
+      }
+    }
   }
 }

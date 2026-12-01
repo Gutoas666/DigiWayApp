@@ -1,80 +1,620 @@
+
 import { useState } from 'react'
-import { Modal, Pressable, StyleSheet, Switch, View } from 'react-native'
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  Switch,
+  View,
+  ScrollView,
+  Keyboard,
+  useWindowDimensions,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+
 import { Cores } from '@/constants/Cores'
 import { Fontes } from '@/constants/Fontes'
 import { useAcessibilidade } from '@/context/AcessibilidadeContexto'
 import { Texto as Text } from '@/components/Texto'
 
-export function AcessibilidadePainel() {
-  const [aberto, setAberto] = useState(false)
-  const { nivelTexto, altoContraste, reduzirMovimento, alternarTextoMaior, alternarAltoContraste, alternarReducaoMovimento } = useAcessibilidade()
-  const textoNivel = nivelTexto === 'normal' ? 'Normal' : nivelTexto === 'grande' ? 'Grande' : 'Muito grande'
+type Icone = React.ComponentProps<typeof MaterialIcons>['name']
 
-  return <>
-    <Pressable
-      style={estilos.botao}
-      onPress={() => setAberto(true)}
-      accessibilityRole="button"
-      accessibilityLabel="Abrir opções de acessibilidade"
-      accessibilityHint="Abre as opções de tamanho do texto, contraste e movimento"
-    >
-      <MaterialIcons name="accessibility-new" size={21} color={Cores.secundariaBase} />
-      <Text style={estilos.botaoTexto}>Acessibilidade</Text>
-    </Pressable>
-
-    <Modal visible={aberto} transparent animationType={reduzirMovimento ? 'none' : 'slide'} onRequestClose={() => setAberto(false)}>
-      <View style={estilos.overlay}>
-        <View style={[estilos.modal, altoContraste && estilos.modalContraste]}>
-          <View style={estilos.topo}>
-            <View style={{ flex: 1 }}>
-              <Text style={estilos.rotulo}>INCLUSÃO DIGITAL</Text>
-              <Text style={estilos.titulo}>Acessibilidade</Text>
-            </View>
-            <Pressable style={estilos.fechar} onPress={() => setAberto(false)} accessibilityRole="button" accessibilityLabel="Fechar acessibilidade">
-              <MaterialIcons name="close" size={22} color={Cores.secundariaEscura} />
-            </Pressable>
-          </View>
-
-          <Text style={estilos.explicacao}>Personalize a experiência do DigiWay. As preferências ficam salvas neste aparelho.</Text>
-
-          <Opcao icone="format-size" titulo="Tamanho do texto" descricao={`Atual: ${textoNivel}. O app respeita o escalonamento de fonte do aparelho.`} onPress={alternarTextoMaior} acessibilidade={`Tamanho do texto: ${textoNivel}`} />
-          <Opcao icone="contrast" titulo="Alto contraste" descricao="Aumenta o contraste de elementos de apoio e áreas de acessibilidade." onPress={alternarAltoContraste} acessibilidade={`Alto contraste ${altoContraste ? 'ativado' : 'desativado'}`} ligado={altoContraste} />
-          <Opcao icone="motion-photos-off" titulo="Reduzir movimento" descricao="Evita animações de abertura do painel para uma experiência mais confortável." onPress={alternarReducaoMovimento} acessibilidade={`Reduzir movimento ${reduzirMovimento ? 'ativado' : 'desativado'}`} ligado={reduzirMovimento} />
-
-          <View style={estilos.dica} accessible accessibilityLabel="Dica de acessibilidade: use o TalkBack no Android ou VoiceOver no iPhone para ouvir os rótulos dos controles. O DigiWay possui descrições nos principais botões.">
-            <MaterialIcons name="record-voice-over" size={22} color={Cores.secundariaBase} />
-            <Text style={estilos.dicaTexto}>Leitor de tela: o DigiWay usa rótulos e funções de acessibilidade para facilitar a navegação com TalkBack e VoiceOver.</Text>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  </>
+type OpcaoProps = {
+  icone: Icone
+  titulo: string
+  descricao: string
+  onPress: () => void
+  ligado?: boolean
+  acessibilidade: string
+  altoContraste?: boolean
 }
 
-function Opcao({ icone, titulo, descricao, onPress, ligado, acessibilidade }: { icone: any, titulo: string, descricao: string, onPress: () => void, ligado?: boolean, acessibilidade: string }) {
-  return <Pressable style={estilos.opcao} onPress={onPress} accessibilityRole="button" accessibilityLabel={acessibilidade} accessibilityHint={`Ativa ou altera ${titulo}`}>
-    <View style={estilos.icone}><MaterialIcons name={icone} size={22} color={Cores.secundariaBase} /></View>
-    <View style={{ flex: 1 }}><Text style={estilos.opcaoTitulo}>{titulo}</Text><Text style={estilos.opcaoDescricao}>{descricao}</Text></View>
-    {typeof ligado === 'boolean' ? <Switch value={ligado} onValueChange={onPress} accessibilityRole="switch" accessibilityLabel={acessibilidade} /> : <MaterialIcons name="touch-app" size={20} color={Cores.textoSuave} />}
-  </Pressable>
+export function AcessibilidadePainel() {
+  const [aberto, setAberto] = useState(false)
+
+  const insets = useSafeAreaInsets()
+  const { height } = useWindowDimensions()
+
+  const {
+    nivelTexto,
+    altoContraste,
+    reduzirMovimento,
+    alternarTextoMaior,
+    alternarAltoContraste,
+    alternarReducaoMovimento,
+  } = useAcessibilidade()
+
+  const textoNivel =
+    nivelTexto === 'normal'
+      ? 'Normal'
+      : nivelTexto === 'grande'
+        ? 'Grande'
+        : 'Muito grande'
+
+  const abrirPainel = () => {
+    Keyboard.dismiss()
+    setAberto(true)
+  }
+
+  const fecharPainel = () => {
+    setAberto(false)
+  }
+
+  const corPrincipal = altoContraste
+    ? '#FFFFFF'
+    : Cores.secundariaEscura
+
+  const corSecundaria = altoContraste
+    ? '#FFFFFF'
+    : Cores.secundariaBase
+
+  const fundoModal = altoContraste
+    ? '#111111'
+    : Cores.terciariaFundo
+
+  return (
+    <>
+      {/* BOTÃO DE ACESSIBILIDADE */}
+      <Pressable
+        style={({ pressed }) => [
+          estilos.botao,
+          pressed && estilos.pressionado,
+        ]}
+        onPress={abrirPainel}
+        accessibilityRole="button"
+        accessibilityLabel="Abrir opções de acessibilidade"
+        accessibilityHint="Permite ajustar o texto, o contraste e as animações"
+      >
+        <MaterialIcons
+          name="accessibility-new"
+          size={24}
+          color={Cores.secundariaBase}
+        />
+
+        <Text style={estilos.botaoTexto}>
+          Acessibilidade
+        </Text>
+      </Pressable>
+
+      {/* PAINEL */}
+      <Modal
+        visible={aberto}
+        transparent
+        statusBarTranslucent
+        animationType={reduzirMovimento ? 'none' : 'slide'}
+        onRequestClose={fecharPainel}
+        accessibilityViewIsModal
+      >
+        <View style={estilos.overlay}>
+          <Pressable
+            style={estilos.areaExterna}
+            onPress={fecharPainel}
+            accessible={false}
+          />
+
+          <View
+            style={[
+              estilos.modal,
+              {
+                backgroundColor: fundoModal,
+                maxHeight: height * 0.92,
+                paddingBottom: Math.max(insets.bottom, 16),
+              },
+              altoContraste && estilos.modalContraste,
+            ]}
+          >
+            {/* CABEÇALHO */}
+            <View style={estilos.topo}>
+              <View style={estilos.topoTexto}>
+                <Text
+                  style={[
+                    estilos.rotulo,
+                    { color: corSecundaria },
+                  ]}
+                >
+                  INCLUSÃO DIGITAL
+                </Text>
+
+                <Text
+                  style={[
+                    estilos.titulo,
+                    { color: corPrincipal },
+                  ]}
+                >
+                  Acessibilidade
+                </Text>
+              </View>
+
+              <Pressable
+                style={[
+                  estilos.fechar,
+                  altoContraste && estilos.fecharContraste,
+                ]}
+                onPress={fecharPainel}
+                accessibilityRole="button"
+                accessibilityLabel="Fechar painel de acessibilidade"
+                hitSlop={8}
+              >
+                <MaterialIcons
+                  name="close"
+                  size={25}
+                  color={
+                    altoContraste
+                      ? '#000000'
+                      : Cores.secundariaEscura
+                  }
+                />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={estilos.conteudo}
+              nestedScrollEnabled
+            >
+              <Text
+                style={[
+                  estilos.explicacao,
+                  { color: corSecundaria },
+                ]}
+              >
+                Personalize sua experiência no DigiWay.
+                Ajuste as opções conforme suas necessidades.
+              </Text>
+
+              {/* TAMANHO DO TEXTO */}
+              <Opcao
+                icone="format-size"
+                titulo="Tamanho do texto"
+                descricao={`Tamanho atual: ${textoNivel}. Toque para mudar.`}
+                acessibilidade={`Tamanho do texto: ${textoNivel}`}
+                onPress={alternarTextoMaior}
+                altoContraste={altoContraste}
+              />
+
+              {/* ALTO CONTRASTE */}
+              <Opcao
+                icone="contrast"
+                titulo="Alto contraste"
+                descricao="Destaca as cores e melhora a diferenciação visual dos elementos compatíveis."
+                acessibilidade="Alto contraste"
+                ligado={altoContraste}
+                onPress={alternarAltoContraste}
+                altoContraste={altoContraste}
+              />
+
+              {/* REDUZIR MOVIMENTO */}
+              <Opcao
+                icone="motion-photos-off"
+                titulo="Reduzir movimento"
+                descricao="Desativa a animação de abertura do painel de acessibilidade."
+                acessibilidade="Reduzir movimento"
+                ligado={reduzirMovimento}
+                onPress={alternarReducaoMovimento}
+                altoContraste={altoContraste}
+              />
+
+              {/* DICA DE ACESSIBILIDADE */}
+              <View
+                style={[
+                  estilos.dica,
+                  altoContraste && estilos.dicaContraste,
+                ]}
+              >
+                <MaterialIcons
+                  name="record-voice-over"
+                  size={25}
+                  color={
+                    altoContraste
+                      ? '#FFFFFF'
+                      : Cores.secundariaBase
+                  }
+                  accessible={false}
+                />
+
+                <View style={estilos.dicaConteudo}>
+                  <Text
+                    style={[
+                      estilos.dicaTitulo,
+                      altoContraste && estilos.textoBranco,
+                    ]}
+                  >
+                    Leitor de tela
+                  </Text>
+
+                  <Text
+                    style={[
+                      estilos.dicaTexto,
+                      altoContraste && estilos.textoBranco,
+                    ]}
+                  >
+                    Você pode usar o TalkBack no Android
+                    ou o VoiceOver no iPhone para navegar
+                    pelo aplicativo utilizando recursos de voz.
+                  </Text>
+                </View>
+              </View>
+
+              {/* BOTÃO CONCLUIR */}
+              <Pressable
+                style={[
+                  estilos.botaoConcluir,
+                  altoContraste && estilos.botaoConcluirContraste,
+                ]}
+                onPress={fecharPainel}
+                accessibilityRole="button"
+                accessibilityLabel="Concluir ajustes de acessibilidade"
+              >
+                <MaterialIcons
+                  name="check"
+                  size={22}
+                  color={
+                    altoContraste
+                      ? '#000000'
+                      : Cores.secundariaEscura
+                  }
+                />
+
+                <Text
+                  style={[
+                    estilos.concluirTexto,
+                    altoContraste && estilos.textoPreto,
+                  ]}
+                >
+                  Concluir
+                </Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </>
+  )
+}
+
+// COMPONENTE DE OPÇÃO
+
+function Opcao({
+  icone,
+  titulo,
+  descricao,
+  onPress,
+  ligado,
+  acessibilidade,
+  altoContraste = false,
+}: OpcaoProps) {
+  const temSwitch = typeof ligado === 'boolean'
+
+  const conteudo = (
+    <>
+      <View
+        style={[
+          estilos.icone,
+          altoContraste && estilos.iconeContraste,
+        ]}
+      >
+        <MaterialIcons
+          name={icone}
+          size={24}
+          color={
+            altoContraste
+              ? '#FFFFFF'
+              : Cores.secundariaBase
+          }
+          accessible={false}
+        />
+      </View>
+
+      <View style={estilos.opcaoConteudo}>
+        <Text
+          style={[
+            estilos.opcaoTitulo,
+            altoContraste && estilos.textoBranco,
+          ]}
+        >
+          {titulo}
+        </Text>
+
+        <Text
+          style={[
+            estilos.opcaoDescricao,
+            altoContraste && estilos.textoBranco,
+          ]}
+        >
+          {descricao}
+        </Text>
+      </View>
+    </>
+  )
+
+  if (temSwitch) {
+    return (
+      <View
+        style={[
+          estilos.opcao,
+          altoContraste && estilos.opcaoContraste,
+        ]}
+      >
+        {conteudo}
+
+        <Switch
+          value={ligado}
+          onValueChange={() => onPress()}
+          accessibilityLabel={acessibilidade}
+          accessibilityHint={`Ativa ou desativa ${titulo}`}
+          accessibilityRole="switch"
+          trackColor={{
+            false: altoContraste ? '#555555' : Cores.primariaBase,
+            true: altoContraste ? '#FFFFFF' : Cores.secundariaBase,
+          }}
+          thumbColor={
+            altoContraste
+              ? ligado ? '#000000' : '#FFFFFF'
+              : Cores.branco
+          }
+        />
+      </View>
+    )
+  }
+
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        estilos.opcao,
+        altoContraste && estilos.opcaoContraste,
+        pressed && estilos.pressionado,
+      ]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={acessibilidade}
+      accessibilityHint={`Altera ${titulo}`}
+    >
+      {conteudo}
+
+      <MaterialIcons
+        name="chevron-right"
+        size={24}
+        color={
+          altoContraste
+            ? '#FFFFFF'
+            : Cores.secundariaBase
+        }
+        accessible={false}
+      />
+    </Pressable>
+  )
 }
 
 const estilos = StyleSheet.create({
-  botao: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 14, borderWidth: 1, borderColor: Cores.primariaBase, backgroundColor: Cores.primariaClara },
-  botaoTexto: { fontFamily: Fontes.baseMedio, color: Cores.secundariaEscura, fontSize: 13 },
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(26,15,46,0.62)' },
-  modal: { backgroundColor: Cores.terciariaFundo, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 22, paddingBottom: 32 },
-  modalContraste: { borderWidth: 2, borderColor: Cores.secundariaEscura },
-  topo: { flexDirection: 'row', alignItems: 'center' },
-  rotulo: { fontFamily: Fontes.logoSemiBold, color: Cores.secundariaBase, fontSize: 10, letterSpacing: 1.4 },
-  titulo: { fontFamily: Fontes.logo, color: Cores.secundariaEscura, fontSize: 26, marginTop: 4 },
-  fechar: { width: 42, height: 42, borderRadius: 21, backgroundColor: Cores.branco, alignItems: 'center', justifyContent: 'center' },
-  explicacao: { fontFamily: Fontes.baseRegular, color: Cores.textoSuave, fontSize: 13, lineHeight: 20, marginVertical: 16 },
-  opcao: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: Cores.branco, borderWidth: 1, borderColor: Cores.primariaBase, borderRadius: 16, padding: 13, marginBottom: 9, minHeight: 68 },
-  icone: { width: 42, height: 42, borderRadius: 12, backgroundColor: Cores.primariaClara, alignItems: 'center', justifyContent: 'center' },
-  opcaoTitulo: { fontFamily: Fontes.logoSemiBold, color: Cores.secundariaEscura, fontSize: 14 },
-  opcaoDescricao: { fontFamily: Fontes.baseRegular, color: Cores.textoSuave, fontSize: 11, lineHeight: 17, marginTop: 2 },
-  dica: { flexDirection: 'row', gap: 10, marginTop: 6, padding: 13, borderRadius: 14, backgroundColor: Cores.primariaClara },
-  dicaTexto: { flex: 1, fontFamily: Fontes.baseRegular, color: Cores.secundariaBase, fontSize: 11, lineHeight: 17 },
+  botao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 9,
+    minHeight: 48,
+    paddingHorizontal: 17,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Cores.primariaBase,
+    backgroundColor: Cores.primariaClara,
+  },
+
+  botaoTexto: {
+    fontFamily: Fontes.baseMedio,
+    color: Cores.secundariaEscura,
+    fontSize: 14,
+  },
+
+  pressionado: {
+    opacity: 0.75,
+  },
+
+  overlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.65)',
+  },
+
+  areaExterna: {
+    ...StyleSheet.absoluteFillObject,
+  },
+
+  modal: {
+    borderTopLeftRadius: 27,
+    borderTopRightRadius: 27,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    overflow: 'hidden',
+  },
+
+  modalContraste: {
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+
+  topo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 8,
+  },
+
+  topoTexto: {
+    flex: 1,
+  },
+
+  rotulo: {
+    fontFamily: Fontes.logoSemiBold,
+    fontSize: 11,
+    letterSpacing: 1.4,
+  },
+
+  titulo: {
+    fontFamily: Fontes.logo,
+    fontSize: 27,
+    marginTop: 4,
+  },
+
+  fechar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Cores.branco,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  fecharContraste: {
+    backgroundColor: '#FFFFFF',
+  },
+
+  conteudo: {
+    paddingTop: 8,
+    paddingBottom: 16,
+  },
+
+  explicacao: {
+    fontFamily: Fontes.baseRegular,
+    fontSize: 14,
+    lineHeight: 22,
+    marginBottom: 18,
+  },
+
+  opcao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    backgroundColor: Cores.branco,
+    borderWidth: 1,
+    borderColor: Cores.primariaBase,
+    borderRadius: 16,
+    padding: 13,
+    marginBottom: 11,
+    minHeight: 76,
+  },
+
+  opcaoContraste: {
+    backgroundColor: '#000000',
+    borderColor: '#FFFFFF',
+    borderWidth: 2,
+  },
+
+  icone: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: Cores.primariaClara,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  iconeContraste: {
+    backgroundColor: '#333333',
+  },
+
+  opcaoConteudo: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  opcaoTitulo: {
+    fontFamily: Fontes.logoSemiBold,
+    color: Cores.secundariaEscura,
+    fontSize: 15,
+  },
+
+  opcaoDescricao: {
+    fontFamily: Fontes.baseRegular,
+    color: Cores.secundariaBase,
+    fontSize: 12,
+    lineHeight: 19,
+    marginTop: 4,
+  },
+
+  dica: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    padding: 15,
+    borderRadius: 15,
+    backgroundColor: Cores.primariaClara,
+    marginTop: 5,
+    marginBottom: 20,
+  },
+
+  dicaContraste: {
+    backgroundColor: '#222222',
+    borderColor: '#FFFFFF',
+    borderWidth: 1,
+  },
+
+  dicaConteudo: {
+    flex: 1,
+  },
+
+  dicaTitulo: {
+    fontFamily: Fontes.logoSemiBold,
+    color: Cores.secundariaEscura,
+    fontSize: 14,
+    marginBottom: 4,
+  },
+
+  dicaTexto: {
+    fontFamily: Fontes.baseRegular,
+    color: Cores.secundariaBase,
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  botaoConcluir: {
+    minHeight: 54,
+    borderRadius: 27,
+    backgroundColor: Cores.primariaEscura,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+
+  botaoConcluirContraste: {
+    backgroundColor: '#FFFFFF',
+  },
+
+  concluirTexto: {
+    fontFamily: Fontes.baseMedio,
+    fontSize: 15,
+    color: Cores.secundariaEscura,
+  },
+
+  textoBranco: {
+    color: '#FFFFFF',
+  },
+
+  textoPreto: {
+    color: '#000000',
+  },
 })

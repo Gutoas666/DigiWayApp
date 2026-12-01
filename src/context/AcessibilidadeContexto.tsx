@@ -21,6 +21,8 @@ export function AcessibilidadeProvider({ children }: { children: ReactNode }) {
   const [altoContraste, setAltoContraste] = useState(false)
   const [reduzirMovimento, setReduzirMovimento] = useState(false)
 
+  const [preferenciasCarregadas, setPreferenciasCarregadas] = useState(false)
+
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY).then((raw) => {
       if (!raw) return
@@ -30,12 +32,13 @@ export function AcessibilidadeProvider({ children }: { children: ReactNode }) {
         setAltoContraste(Boolean(salvo.altoContraste))
         setReduzirMovimento(Boolean(salvo.reduzirMovimento))
       } catch {}
-    })
+    }).catch(console.warn).finally(() => setPreferenciasCarregadas(true))
   }, [])
 
   useEffect(() => {
+    if (!preferenciasCarregadas) return
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ nivelTexto, altoContraste, reduzirMovimento })).catch(() => {})
-  }, [nivelTexto, altoContraste, reduzirMovimento])
+  }, [nivelTexto, altoContraste, reduzirMovimento, preferenciasCarregadas])
 
   const value = useMemo(() => ({
     nivelTexto,

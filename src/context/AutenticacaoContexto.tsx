@@ -1,64 +1,164 @@
-import React, { createContext, useState, useEffect, ReactNode } from 'react'
+import React, { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { UsuarioTipo } from '@/types/Usuario'
+import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, updateProfile, type User } from 'firebase/auth'
+import { doc, getDoc, getDocFromCache, serverTimestamp, setDoc } from 'firebase/firestore'
+import { autenticacao, bancoDados } from '@/services/Firebase'
+import type { UsuarioTipo } from '@/types/Usuario'
 
-interface AutenticacaoContextoObjeto {
+const CHAVE_USUARIO = '@DigiWay:usuario'
+
+type AutenticacaoContextoObjeto = {
   usuarioContexto: UsuarioTipo | null
   carregando: boolean
-  logarContexto: (dadosUsuario: UsuarioTipo) => Promise<void>
+  logarContexto: (dados: UsuarioTipo) => Promise<void>
   deslogarContexto: () => Promise<void>
+  validarUsuario: (email: string, senha: string) => Promise<string>
+  criarAutenticacaoUsuario: (email: string, senha: string, nome: string) => Promise<string>
+  deslogar: () => Promise<void>
 }
 
 export const AutenticacaoContexto = createContext<AutenticacaoContextoObjeto | undefined>(undefined)
 
-export function AutenticacaoProvider({ children }: { children: ReactNode }) {
+function transformarUsuario(usuario: User, nome?: string): UsuarioTipo {
+  return { codigo: usuario.uid, nome: nome ?? usuario.displayName ?? '', email: usuario.email ?? '', senha: '', permissao: 'usuario' }
+}
 
+function codigoErro(erro: unknown): string {
+  if (erro && typeof erro === 'object' && 'code' in erro) return String(erro.code)
+  return erro instanceof Error ? erro.message : 'Erro desconhecido'
+}
+
+export function AutenticacaoProvider({ children }: { children: ReactNode }) {
   const [usuarioContexto, setUsuarioContexto] = useState<UsuarioTipo | null>(null)
   const [carregando, setCarregando] = useState(true)
+  const cadastroEmAndamento = useRef(false)
+  // Invalida carregamentos antigos após troca de usuário ou logout.
+  const geracao = useRef(0)
 
-  // Verifica e recupera o usuário logado
-  useEffect(() => {
-    async function carregarSessaoSalva() {
-      try {
-        const sessaoSalva = await AsyncStorage.getItem('@DigiWay:usuario')
-        if (sessaoSalva) {
-          // Se achou o usuário no dispositivo, salva no estado global
-          setUsuarioContexto(JSON.parse(sessaoSalva))
-        }
-      } catch (error) {
-        console.log('Erro ao carregar dados do AsyncStorage:', error)
-      } finally {
-        setCarregando(false)
-      }
-    }
-
-    carregarSessaoSalva()
+  const logarContexto = useCallback(async (dados: UsuarioTipo) => {
+    if (autenticacao.currentUser?.uid !== dados.codigo) return
+    const seguro = { ...dados, senha: '', permissao: 'usuario' }
+    setUsuarioContexto(seguro)
+    try { await AsyncStorage.setItem(CHAVE_USUARIO, JSON.stringify(seguro)) }
+    catch (erro) { console.warn('Cache de usuário indisponível:', erro) }
   }, [])
 
-  // Salva usuário
-  const logarContexto = async (dadosUsuario: UsuarioTipo) => {
-    try {
-      setUsuarioContexto(dadosUsuario)
-      // Salva a string JSON no dispositivo de forma persistente
-      await AsyncStorage.setItem('@DigiWay:usuario', JSON.stringify(dadosUsuario))
-    } catch (error) {
-      console.log('Erro ao salvar dados no AsyncStorage:', error)
-    }
-  }
+  const deslogarContexto = useCallback(async () => {
+    geracao.current++
+    setUsuarioContexto(null)
+    try { await AsyncStorage.removeItem(CHAVE_USUARIO) }
+    catch (erro) { console.warn('Não foi possível limpar o cache:', erro) }
+  }, [])
 
-  // Remove usuário
-  const deslogarContexto = async () => {
-    try {
-      setUsuarioContexto(null)
-      await AsyncStorage.removeItem('@DigiWay:usuario')
-    } catch (error) {
-      console.log('Erro ao remover dados do AsyncStorage:', error)
-    }
-  }
+  useEffect(() => {
+    let montado = true
+    const cancelar = onAuthStateChanged(autenticacao, firebaseUser => {
+      const sequencia = ++geracao.current
+      if (!montado) return
+      if (cadastroEmAndamento.current) {
+        // Conta recém-criada não é sessão de login nesta aplicação.
+        if (!firebaseUser) {
+          setUsuarioContexto(null)
+          setCarregando(false)
+        }
+        return
+      }
+      if (!firebaseUser) {
+        setUsuarioContexto(null)
+        setCarregando(false)
+        void AsyncStorage.removeItem(CHAVE_USUARIO).catch(console.warn)
+        return
+      }
+      // Exibe a tela autenticada sem bloquear na rede do Firestore.
+      const base = transformarUsuario(firebaseUser)
+      setUsuarioContexto(base)
+      setCarregando(false)
+      void (async () => {
+        try {
+          // Usa cache do perfil quando disponível, evitando esperas de rede.
+          let perfil
+          try { perfil = await getDocFromCache(doc(bancoDados, 'usuarios', firebaseUser.uid)) }
+          catch { /* Cache ausente: solicita ao servidor em segundo plano. */ }
+          if (perfil?.exists() && montado && geracao.current === sequencia && autenticacao.currentUser?.uid === firebaseUser.uid) {
+            await logarContexto(transformarUsuario(firebaseUser, perfil.data().nome))
+          }
+          const remoto = await getDoc(doc(bancoDados, 'usuarios', firebaseUser.uid))
+          if (remoto.exists() && montado && geracao.current === sequencia && !cadastroEmAndamento.current && autenticacao.currentUser?.uid === firebaseUser.uid) {
+            await logarContexto(transformarUsuario(firebaseUser, remoto.data().nome))
+          }
+        } catch (erro) {
+          console.warn('Perfil indisponível; sessão preservada:', codigoErro(erro))
+        }
+      })()
+    })
+    return () => { montado = false; geracao.current++; cancelar() }
+  }, [logarContexto])
 
-  return (
-    <AutenticacaoContexto.Provider value={{ usuarioContexto, carregando, logarContexto, deslogarContexto }}>
-      {children}
-    </AutenticacaoContexto.Provider>
-  )
+  const validarUsuario = useCallback(async (email: string, senha: string): Promise<string> => {
+    try {
+      const credencial = await signInWithEmailAndPassword(autenticacao, email.trim().toLowerCase(), senha)
+      await logarContexto(transformarUsuario(credencial.user))
+      return 'sucesso'
+    } catch (erro) { return codigoErro(erro) }
+  }, [logarContexto])
+
+  const criarAutenticacaoUsuario = useCallback(async (email: string, senha: string, nome: string): Promise<string> => {
+    if (cadastroEmAndamento.current) return 'Cadastro em andamento.'
+    cadastroEmAndamento.current = true
+    geracao.current++
+    const inicio = Date.now()
+    let criouConta = false
+    let resultado = 'Erro desconhecido'
+    try {
+      const credencial = await createUserWithEmailAndPassword(autenticacao, email.trim().toLowerCase(), senha)
+      criouConta = true
+      console.log('[DigiWay] Authentication:', Date.now() - inicio, 'ms')
+      // Persiste primeiro os dados essenciais, mesmo que a atualização de displayName falhe.
+      await setDoc(doc(bancoDados, 'usuarios', credencial.user.uid), {
+        codigo: credencial.user.uid,
+        nome: nome.trim(),
+        email: credencial.user.email,
+        permissao: 'usuario',
+        telefone: '',
+        nascimento: '',
+        criadoEm: serverTimestamp(),
+      })
+      console.log('[DigiWay] Firestore:', Date.now() - inicio, 'ms (acumulado)')
+      try { await updateProfile(credencial.user, { displayName: nome.trim() }) }
+      catch (erro) { console.warn('Nome no Authentication não atualizado:', codigoErro(erro)) }
+      resultado = 'sucesso'
+    } catch (erro) {
+      const codigo = codigoErro(erro)
+      resultado = criouConta
+        ? `Conta criada, mas o perfil não foi salvo no Firestore (${codigo}). Entre em contato com o suporte antes de tentar outro cadastro.`
+        : codigo
+      console.error('[DigiWay] Erro no cadastro:', codigo)
+    } finally {
+      if (criouConta) {
+        try { await signOut(autenticacao) }
+        catch (erro) {
+          resultado = `A conta foi criada, mas não foi possível encerrar a sessão (${codigoErro(erro)}).`
+        }
+      }
+      await deslogarContexto()
+      cadastroEmAndamento.current = false
+      setCarregando(false)
+      console.log('[DigiWay] Cadastro total:', Date.now() - inicio, 'ms')
+    }
+    return resultado
+  }, [deslogarContexto])
+
+  const deslogar = useCallback(async () => {
+    // Impede restauração por consultas de perfil anteriores.
+    geracao.current++
+    await signOut(autenticacao)
+    await deslogarContexto()
+  }, [deslogarContexto])
+
+  const valor = useMemo(() => ({
+    usuarioContexto, carregando, logarContexto, deslogarContexto,
+    validarUsuario, criarAutenticacaoUsuario, deslogar,
+  }), [usuarioContexto, carregando, logarContexto, deslogarContexto, validarUsuario, criarAutenticacaoUsuario, deslogar])
+
+  return <AutenticacaoContexto.Provider value={valor}>{children}</AutenticacaoContexto.Provider>
 }
