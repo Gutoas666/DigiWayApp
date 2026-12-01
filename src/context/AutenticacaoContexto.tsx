@@ -1,8 +1,9 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, updateProfile, type User } from 'firebase/auth'
-import { doc, getDoc, getDocFromCache, serverTimestamp, setDoc } from 'firebase/firestore'
+import { doc, getDoc, getDocFromCache } from 'firebase/firestore'
 import { autenticacao, bancoDados } from '@/services/Firebase'
+import { criarUsuarioFirestore } from '@/services/UsuarioFirestore'
 import type { UsuarioTipo } from '@/types/Usuario'
 
 const CHAVE_USUARIO = '@DigiWay:usuario'
@@ -19,8 +20,15 @@ type AutenticacaoContextoObjeto = {
 
 export const AutenticacaoContexto = createContext<AutenticacaoContextoObjeto | undefined>(undefined)
 
-function transformarUsuario(usuario: User, nome?: string): UsuarioTipo {
-  return { codigo: usuario.uid, nome: nome ?? usuario.displayName ?? '', email: usuario.email ?? '', senha: '', permissao: 'usuario' }
+// Converte o documento do Firestore em texto (aceita 'dataCriacao' ISO ou o antigo 'criadoEm').
+function dataDoPerfil(dados: { dataCriacao?: string; criadoEm?: { toDate?: () => Date } }): string | undefined {
+  if (dados.dataCriacao) return dados.dataCriacao
+  const data = dados.criadoEm?.toDate?.()
+  return data ? data.toISOString() : undefined
+}
+
+function transformarUsuario(usuario: User, nome?: string, dataCriacao?: string): UsuarioTipo {
+  return { codigo: usuario.uid, autenticacao: usuario.uid, nome: nome ?? usuario.displayName ?? '', email: usuario.email ?? '', senha: '', permissao: 'usuario', dataCriacao }
 }
 
 function codigoErro(erro: unknown): string {
@@ -80,11 +88,11 @@ export function AutenticacaoProvider({ children }: { children: ReactNode }) {
           try { perfil = await getDocFromCache(doc(bancoDados, 'usuarios', firebaseUser.uid)) }
           catch { /* Cache ausente: solicita ao servidor em segundo plano. */ }
           if (perfil?.exists() && montado && geracao.current === sequencia && autenticacao.currentUser?.uid === firebaseUser.uid) {
-            await logarContexto(transformarUsuario(firebaseUser, perfil.data().nome))
+            await logarContexto(transformarUsuario(firebaseUser, perfil.data().nome, dataDoPerfil(perfil.data())))
           }
           const remoto = await getDoc(doc(bancoDados, 'usuarios', firebaseUser.uid))
           if (remoto.exists() && montado && geracao.current === sequencia && !cadastroEmAndamento.current && autenticacao.currentUser?.uid === firebaseUser.uid) {
-            await logarContexto(transformarUsuario(firebaseUser, remoto.data().nome))
+            await logarContexto(transformarUsuario(firebaseUser, remoto.data().nome, dataDoPerfil(remoto.data())))
           }
         } catch (erro) {
           console.warn('Perfil indisponível; sessão preservada:', codigoErro(erro))
@@ -113,16 +121,15 @@ export function AutenticacaoProvider({ children }: { children: ReactNode }) {
       const credencial = await createUserWithEmailAndPassword(autenticacao, email.trim().toLowerCase(), senha)
       criouConta = true
       console.log('[DigiWay] Authentication:', Date.now() - inicio, 'ms')
-      // Persiste primeiro os dados essenciais, mesmo que a atualização de displayName falhe.
-      await setDoc(doc(bancoDados, 'usuarios', credencial.user.uid), {
+      // Persiste primeiro os dados essenciais (CRUD de usuários), mesmo que a atualização de displayName falhe.
+      const retornoFirestore = await criarUsuarioFirestore({
         codigo: credencial.user.uid,
         nome: nome.trim(),
-        email: credencial.user.email,
+        email: credencial.user.email ?? '',
+        senha: '',
         permissao: 'usuario',
-        telefone: '',
-        nascimento: '',
-        criadoEm: serverTimestamp(),
       })
+      if (retornoFirestore !== 'sucesso') throw new Error(retornoFirestore)
       console.log('[DigiWay] Firestore:', Date.now() - inicio, 'ms (acumulado)')
       try { await updateProfile(credencial.user, { displayName: nome.trim() }) }
       catch (erro) { console.warn('Nome no Authentication não atualizado:', codigoErro(erro)) }

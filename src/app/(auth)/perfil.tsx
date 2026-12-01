@@ -11,20 +11,15 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
-import {
-  updateProfile,
-  updatePassword,
-  verifyBeforeUpdateEmail,
-} from 'firebase/auth'
-import {
-  doc,
-  getDoc,
-  setDoc,
-} from 'firebase/firestore'
+import { updateProfile } from 'firebase/auth'
+import { doc, getDoc } from 'firebase/firestore'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 
 import { autenticacao, bancoDados } from '@/services/Firebase'
 import { Cabecalho } from '@/components/Cabecalho'
 import { BotaoGrande } from '@/components/BotaoGrande'
+import { ModalConfirmacao } from '@/components/ModalConfirmacao'
+import { useUsuario } from '@/hooks/useUsuario'
 import { type Paleta } from '@/constants/Cores'
 import { useCores } from '@/hooks/useCores'
 import { Fontes } from '@/constants/Fontes'
@@ -98,29 +93,6 @@ const validarData = (valor: string) => {
   )
 }
 
-const mensagemErro = (erro: any) => {
-  switch (erro?.code) {
-    case 'auth/requires-recent-login':
-      return 'Entre novamente na sua conta para alterar informações sensíveis.'
-
-    case 'auth/email-already-in-use':
-      return 'Este e-mail já está em uso.'
-
-    case 'auth/weak-password':
-      return 'A senha informada é muito fraca.'
-
-    case 'auth/invalid-email':
-      return 'O e-mail informado é inválido.'
-
-    case 'permission-denied':
-    case 'firestore/permission-denied':
-      return 'Você não tem permissão para salvar esses dados.'
-
-    default:
-      return 'Ocorreu um erro. Verifique sua conexão e tente novamente.'
-  }
-}
-
 const campos = [
   {
     campo: 'nome',
@@ -152,7 +124,17 @@ const campos = [
 export default function Perfil() {
   const Cores = useCores()
   const estilos = useMemo(() => criarEstilos(Cores), [Cores])
-  const { usuarioContexto } = useAutenticacao()
+  const {
+    usuarioContexto,
+    usuarioAutenticado,
+    alterarAutenticacaoUsuario,
+    excluirAutenticacaoUsuario,
+    reautenticarUsuario,
+    logarContexto,
+  } = useAutenticacao()
+
+  // Funções de persistência do Firestore.
+  const { alterarUsuario, excluirUsuario } = useUsuario()
 
   const auth = autenticacao
   const db = bancoDados
@@ -167,7 +149,17 @@ export default function Perfil() {
 
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
+  const [excluindo, setExcluindo] = useState(false)
+  const [desde, setDesde] = useState('')
   const [mostrarSenha, setMostrarSenha] = useState(false)
+
+  // Modal de confirmação: antes de alterar ou excluir, a operação é solicitada e só então executada.
+  const [confirmacao, setConfirmacao] = useState<{
+    acao: 'Alterar' | 'Excluir'
+    titulo: string
+    texto: string
+    pedirSenha: boolean
+  } | null>(null)
 
   // Aplica a formatação enquanto o usuário digita.
   const alterarCampo = (campo: CampoPerfil, valor: string) => {
@@ -234,6 +226,10 @@ export default function Perfil() {
           email: formatarEmail(usuarioFirebase.email ?? ''),
           senha: '',
         })
+
+        const criado: string | undefined =
+          dados?.dataCriacao ?? dados?.criadoEm?.toDate?.().toISOString()
+        setDesde(criado ? new Date(criado).toLocaleString('pt-BR') : '')
       } catch (erro) {
         console.error('Erro ao carregar perfil:', erro)
 
@@ -297,13 +293,47 @@ export default function Perfil() {
     return true
   }
 
-  const salvar = async () => {
-    if (salvando || carregando || !validarDados()) return
+  // Solicita confirmação para a alteração.
+  const solicitarAlteracao = () => {
+    if (salvando || excluindo || carregando || !validarDados()) return
 
-    const usuarioFirebase = auth.currentUser
+    const usuarioFirebase = usuarioAutenticado()
 
     if (!usuarioFirebase) {
       Alert.alert('Erro', 'Você precisa estar conectado.')
+      return
+    }
+
+    // Trocar e-mail ou senha exige a senha atual (reautenticação).
+    const mudouCredencial =
+      usuario.email.trim() !== usuarioFirebase.email || Boolean(usuario.senha)
+
+    setConfirmacao({
+      acao: 'Alterar',
+      titulo: 'Confirmar alteração',
+      texto: 'Tem certeza de que deseja salvar as alterações no seu perfil?',
+      pedirSenha: mudouCredencial,
+    })
+  }
+
+  // Solicita confirmação para a exclusão.
+  const solicitarExclusao = () => {
+    if (salvando || excluindo || carregando) return
+
+    setConfirmacao({
+      acao: 'Excluir',
+      titulo: 'Excluir conta',
+      texto:
+        'Tem certeza de que deseja excluir permanentemente sua conta? Essa ação não pode ser desfeita.',
+      pedirSenha: true,
+    })
+  }
+
+  const atualizarUsuario = async (senhaAtual: string) => {
+    const usuarioFirebase = usuarioAutenticado()
+
+    if (!usuarioFirebase) {
+      Alert.alert('Erro', 'Sessão expirada ou usuário não identificado. Faça login novamente.')
       return
     }
 
@@ -312,62 +342,118 @@ export default function Perfil() {
     try {
       const nome = usuario.nome.trim()
       const email = usuario.email.trim()
-      const emailAlterado = email !== usuarioFirebase.email
+      const mudouCredencial = email !== usuarioFirebase.email || Boolean(usuario.senha)
+
+      // 1. Authentication (e-mail e/ou senha).
+      if (mudouCredencial) {
+        const retornoAuth = await alterarAutenticacaoUsuario(
+          usuarioFirebase,
+          usuarioFirebase.email ?? '',
+          senhaAtual,
+          email,
+          usuario.senha
+        )
+
+        if (retornoAuth !== 'sucesso') {
+          Alert.alert('Falha ao alterar credenciais', retornoAuth)
+          return
+        }
+      }
 
       if (nome !== usuarioFirebase.displayName) {
-        await updateProfile(usuarioFirebase, {
-          displayName: nome,
-        })
+        await updateProfile(usuarioFirebase, { displayName: nome })
       }
 
-      const referencia = doc(db, 'usuarios', usuarioFirebase.uid)
-
-      await setDoc(
-        referencia,
-        {
-          nome,
-          nascimento: usuario.nascimento,
-          telefone: usuario.telefone.replace(/\D/g, ''),
-        },
-        { merge: true }
-      )
-
-      if (usuario.senha) {
-        await updatePassword(usuarioFirebase, usuario.senha)
-      }
-
-      setUsuario(anterior => ({
-        ...anterior,
+      // 2. Firestore.
+      const retornoFirestore = await alterarUsuario({
+        codigo: usuarioFirebase.uid,
+        nome,
+        email,
         senha: '',
-      }))
+        permissao: 'usuario',
+        telefone: usuario.telefone.replace(/\D/g, ''),
+        nascimento: usuario.nascimento,
+      })
 
-      if (emailAlterado) {
-        try {
-          await verifyBeforeUpdateEmail(usuarioFirebase, email)
-
-          Alert.alert(
-            'Confirme seu e-mail',
-            'Os outros dados foram salvos. Enviamos uma confirmação para o novo endereço de e-mail.'
-          )
-        } catch (erroEmail) {
-          Alert.alert(
-            'Salvamento parcial',
-            'Os outros dados foram salvos, mas não foi possível solicitar a alteração do e-mail. ' +
-              mensagemErro(erroEmail)
-          )
-        }
+      if (retornoFirestore !== 'sucesso') {
+        Alert.alert('Falha ao alterar dados', retornoFirestore)
         return
       }
 
-      Alert.alert(
-        'Perfil atualizado',
-        `Informações salvas com sucesso, ${nome}!`
-      )
+      // 3. Contexto da aplicação.
+      if (usuarioContexto) {
+        await logarContexto({ ...usuarioContexto, nome, email })
+      }
+
+      setUsuario(anterior => ({ ...anterior, senha: '' }))
+      Alert.alert('Perfil atualizado', `Informações salvas com sucesso, ${nome}!`)
     } catch (erro) {
       console.error('Erro ao atualizar perfil:', erro)
-      Alert.alert('Erro ao salvar', mensagemErro(erro))
+      Alert.alert('Erro ao salvar', 'Erro inesperado ao alterar o perfil. Verifique sua conexão e tente novamente.')
     } finally {
       setSalvando(false)
+    }
+  }
+
+  const removerUsuario = async (senhaAtual: string) => {
+    const usuarioFirebase = usuarioAutenticado()
+
+    if (!usuarioFirebase) {
+      Alert.alert('Erro', 'Sessão expirada ou usuário não identificado. Faça login novamente.')
+      return
+    }
+
+    setExcluindo(true)
+
+    try {
+      const email = usuarioFirebase.email ?? ''
+      const uid = usuarioFirebase.uid
+
+      // 1. Confirma a senha antes de apagar qualquer dado.
+      const retornoSenha = await reautenticarUsuario(usuarioFirebase, email, senhaAtual)
+
+      if (retornoSenha !== 'sucesso') {
+        Alert.alert('Não foi possível excluir', retornoSenha)
+        return
+      }
+
+      // 2. Firestore primeiro (as regras exigem usuário autenticado).
+      const retornoFirestore = await excluirUsuario(uid)
+
+      if (retornoFirestore !== 'sucesso') {
+        Alert.alert('Erro ao excluir perfil', retornoFirestore)
+        return
+      }
+
+      // 3. Authentication.
+      const retornoAuth = await excluirAutenticacaoUsuario(usuarioFirebase, email, senhaAtual)
+
+      if (retornoAuth !== 'sucesso') {
+        Alert.alert('Falha ao excluir credenciais', retornoAuth)
+        return
+      }
+
+      // Remove o progresso salvo neste aparelho e avisa o usuário.
+      // Sem sessão, a proteção de rotas leva automaticamente para o login.
+      AsyncStorage.removeItem(`@digiway:progressoCursos:${uid}`).catch(() => {})
+      Alert.alert('Conta excluída', 'Sua conta foi excluída com sucesso.')
+    } catch (erro) {
+      console.error('Erro ao excluir conta:', erro)
+      Alert.alert('Erro ao excluir', 'Erro inesperado ao excluir a conta.')
+    } finally {
+      setExcluindo(false)
+    }
+  }
+
+  // Executa a "ação pendente" (alteração ou exclusão) já confirmada.
+  const executarAcaoConfirmada = async (senhaAtual: string) => {
+    const acao = confirmacao?.acao
+    setConfirmacao(null)
+
+    if (acao === 'Alterar') {
+      await atualizarUsuario(senhaAtual)
+    } else if (acao === 'Excluir') {
+      await removerUsuario(senhaAtual)
     }
   }
 
@@ -476,10 +562,15 @@ export default function Perfil() {
             })}
 
             <Text style={estilos.ajudaSenha}>
-              Deixe a senha em branco para manter a atual.
+              Deixe a senha em branco para manter a atual. Para trocar e-mail
+              ou senha, será pedida sua senha atual.
             </Text>
 
-            {salvando ? (
+            {desde !== '' && (
+              <Text style={estilos.desde}>Conta criada em: {desde}</Text>
+            )}
+
+            {salvando || excluindo ? (
               <ActivityIndicator
                 size="large"
                 color={Cores.secundariaBase}
@@ -489,12 +580,32 @@ export default function Perfil() {
               <BotaoGrande
                 rotulo="Salvar alterações"
                 icone="save"
-                onPress={salvar}
+                onPress={solicitarAlteracao}
+              />
+            )}
+
+            {!salvando && !excluindo && (
+              <BotaoGrande
+                rotulo="Excluir minha conta"
+                icone="delete-outline"
+                variante="secundario"
+                onPress={solicitarExclusao}
               />
             )}
           </>
         )}
       </ScrollView>
+
+      <ModalConfirmacao
+        exibir={confirmacao !== null}
+        titulo={confirmacao?.titulo ?? ''}
+        texto={confirmacao?.texto ?? ''}
+        pedirSenha={confirmacao?.pedirSenha}
+        perigo={confirmacao?.acao === 'Excluir'}
+        rotuloConfirmar={confirmacao?.acao === 'Excluir' ? 'Excluir conta' : 'Confirmar'}
+        confirmar={executarAcaoConfirmada}
+        cancelar={() => setConfirmacao(null)}
+      />
     </SafeAreaView>
   )
 }
@@ -559,6 +670,13 @@ const criarEstilos = (Cores: Paleta) => StyleSheet.create({
     color: Cores.secundariaEscura,
     fontFamily: Fontes.baseRegular,
     fontSize: 15,
+  },
+  desde: {
+    fontFamily: Fontes.baseRegular,
+    color: Cores.textoSuave,
+    fontSize: 12,
+    textAlign: 'center',
+    marginBottom: 14,
   },
   ajudaSenha: {
     fontFamily: Fontes.baseRegular,
